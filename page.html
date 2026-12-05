@@ -8,17 +8,17 @@
 <meta name="description" content="Nine Gemini painters each saw only slivers of their neighbors' edges.">
 <meta property="og:title" content="Exquisite Corpse 9">
 <meta property="og:description" content="Nine Gemini painters each saw only slivers of their neighbors' edges.">
-<meta property="og:image" content="https://sitbon.github.io/ec/img/mosaic-1536.webp">
+<meta property="og:image" content="https://sitbon.github.io/ec/i2/mosaic-1536.webp">
 <meta property="og:url" content="https://sitbon.github.io/ec/">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="preload" as="image" href="img/mosaic-1536.webp">
+<link rel="preload" as="image" href="i2/mosaic-1536.webp">
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: #000; color: #ddd; overflow: hidden; }
   body { font: 15px/1.4 system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
   #field {
     position: fixed; inset: 0;
-    background: #000 url("img/mosaic-1536.webp") repeat;
+    background: #000 url("i2/mosaic-1536.webp") repeat;
     touch-action: none; cursor: grab;
   }
   #field.dragging { cursor: grabbing; }
@@ -126,11 +126,11 @@ function size() {
 function applyTile() {
   tile = base * zoom;
   field.style.backgroundSize = `${tile}px ${tile}px`;
-  if (tile * devicePixelRatio > 1700 && !field.dataset.big) {
+  if (!field.dataset.big) {
     field.dataset.big = "1";
     const big = new Image();
     big.onload = () => { field.style.backgroundImage = `url("${big.src}")`; };
-    big.src = "img/mosaic-3072.webp";
+    big.src = "i2/mosaic-3072.webp";
   }
 }
 
@@ -239,10 +239,10 @@ ORDER.forEach(([r, c], step) => {
   const b = document.createElement("button");
   b.className = "cell";
   b.setAttribute("aria-label", `Painter ${step + 1}`);
-  b.innerHTML = `<img src="img/cell-${n}.webp" alt="" loading="lazy"><span>${step + 1}</span>`;
+  b.innerHTML = `<img src="i2/cell-${n}.webp" alt="" loading="lazy"><span>${step + 1}</span>`;
   b.addEventListener("click", () => {
-    document.getElementById("look-in").src = `img/input-${n}.webp`;
-    document.getElementById("look-out").src = `img/cell-${n}.webp`;
+    document.getElementById("look-in").src = `i2/input-${n}.webp`;
+    document.getElementById("look-out").src = `i2/cell-${n}.webp`;
     look.classList.add("open");
     history.pushState({ view: "look" }, "");
   });
