@@ -116,6 +116,11 @@ function frame(t) {
   requestAnimationFrame(frame);
 }
 
+function goFullscreen() {
+  if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+}
+addEventListener("pointerdown", goFullscreen, { once: true });
+
 field.addEventListener("pointerdown", e => {
   drag = { id: e.pointerId, px: e.clientX, py: e.clientY, moved: 0 };
   field.setPointerCapture(e.pointerId);
