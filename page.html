@@ -31,6 +31,10 @@
     text-decoration: none;
   }
   #next { left: 66px; }
+  #load {
+    position: fixed; left: 0; top: env(safe-area-inset-top); height: 2px; width: 0;
+    background: rgba(255,255,255,.45); opacity: 0; pointer-events: none;
+  }
   #panel {
     position: fixed; inset: 0; background: rgba(0,0,0,.92);
     display: none; flex-direction: column; align-items: center; justify-content: center;
@@ -85,6 +89,7 @@
 </head>
 <body>
 <canvas id="field" role="img"></canvas>
+<div id="load"></div>
 <button id="how" aria-label="How it was made">i</button>
 <button id="sound" aria-label="Sound">&#9835;</button>
 <a id="prev" aria-label="Previous">&larr;</a>
@@ -116,25 +121,30 @@ const SQUARES = [[1, 1], [0, 1], [1, 0], [1, 2], [2, 1], [0, 0], [0, 2], [2, 0],
 const NINE = "Nine Gemini painters each saw only slivers of their neighbors' edges.";
 const RUNS = [
   {
-    dir: "", n: 9, img: "i2", small: "mosaic-1536.webp", big: "mosaic-3072.webp",
+    dir: "", n: 9, img: "i2",
+    tiny: "mosaic-384.webp", small: "mosaic-1536.webp", big: "mosaic-3072.webp",
     full: [3072, 3072], start: [0.5, 0.5], tones: false, line: NINE, cells: "square",
   },
   {
-    dir: "10/", n: 10, img: "10/img", small: "mosaic-1536.webp", big: "mosaic-3072.webp",
+    dir: "10/", n: 10, img: "10/img",
+    tiny: "mosaic-384.webp", small: "mosaic-1536.webp", big: "mosaic-3072.webp",
     full: [3072, 3072], start: [0.5, 0.5], tones: false, line: NINE, cells: "square",
   },
   {
-    dir: "11/", n: 11, img: "11/img", small: "tile-1552.webp", big: "tile-3104.webp",
+    dir: "11/", n: 11, img: "11/img",
+    tiny: "tile-388.webp", small: "tile-1552.webp", big: "tile-3104.webp",
     full: [3104, 5376], start: [0, 0], tones: true, cells: "hex", hexes: 1024, most: 4,
     line: "Seven Gemini painters, each a hexagon, each saw only slivers of its neighbors' edges.",
   },
   {
-    dir: "12/", n: 12, img: "12/img", small: "mosaic-1536.webp", big: "mosaic-3072.webp",
+    dir: "12/", n: 12, img: "12/img",
+    tiny: "mosaic-384.webp", small: "mosaic-1536.webp", big: "mosaic-3072.webp",
     full: [3072, 3072], start: [0.5, 0.5], tones: true, cells: "square",
     line: "Nine Gemini painters each saw only slivers of their neighbors' edges, turned so none knew which way was up.",
   },
   {
-    dir: "13/", n: 13, img: "13/img", small: "tile-1552.webp", big: "tile-3104.webp",
+    dir: "13/", n: 13, img: "13/img",
+    tiny: "tile-388.webp", small: "tile-1552.webp", big: "tile-3104.webp",
     full: [3104, 5376], start: [0, 0], tones: true, cells: "hex", hexes: 4096, most: 16,
     line: "Seven Gemini painters, each a hexagon, each saw only slivers of its neighbors' edges.",
   },
@@ -186,16 +196,49 @@ function applyTile() {
   s = base * zoom / FULL[0];
 }
 
-// Show a run's small picture, then its full one. The first to arrive
-// replaces the last run's picture and starts the view on its center.
+// Pictures are decoded into ImageBitmaps before they are drawn, so a draw
+// never waits on a decode and never comes out black.
+const bar = document.getElementById("load");
+let jobs = 0, jobsDone = 0;
+function jobStarted() {
+  jobs++;
+  bar.style.transition = "none";
+  bar.style.opacity = 1;
+  bar.style.width = `${100 * jobsDone / jobs}%`;
+}
+function jobEnded() {
+  jobsDone++;
+  bar.style.transition = "width .3s, opacity 1.2s";
+  bar.style.width = `${100 * jobsDone / jobs}%`;
+  if (jobsDone >= jobs) {
+    jobs = jobsDone = 0;
+    bar.style.opacity = 0;
+  }
+}
+
+async function bitmapOf(url, size) {
+  jobStarted();
+  try {
+    const blob = await (await fetch(url)).blob();
+    return await createImageBitmap(blob, size
+      ? { resizeWidth: size, resizeHeight: size, resizeQuality: "high" }
+      : {});
+  } finally {
+    jobEnded();
+  }
+}
+
+// Show a run's tiny picture, then its small and full ones. The first to
+// arrive replaces the last run's picture and starts the view on its center.
 function loadPictures(r) {
   const token = ++loading;
   let first = true;
-  for (const name of [r.small, r.big]) {
-    const im = new Image();
-    im.onload = () => {
-      if (token !== loading) return;
-      if (!first && img && img.width >= im.width) return;
+  for (const name of [r.tiny, r.small, r.big]) {
+    bitmapOf(`${ROOT}${r.img}/${name}`).then(bm => {
+      if (token !== loading || (!first && img && img.width >= bm.width)) {
+        bm.close();
+        return;
+      }
       if (first) {
         first = false;
         FULL = r.full;
@@ -205,30 +248,76 @@ function loadPictures(r) {
         cx = FULL[0] * r.start[0];
         cy = FULL[1] * r.start[1];
       }
-      img = im;
-      pattern = ctx2d.createPattern(im, "repeat");
+      const old = img;
+      img = bm;
+      pattern = ctx2d.createPattern(bm, "repeat");
       draw();
-    };
-    im.src = `${ROOT}${r.img}/${name}`;
+      old?.close?.();
+    }, () => {});
   }
 }
 
-// A hexagon run's own pictures, by label. Each is a square with its
-// hexagon inscribed (pointy top) and clear outside it.
-let hexImgs = [];
+// A hexagon run's own pictures, by label: each a square with its hexagon
+// inscribed (pointy top) and clear outside it, run.hexes px at full size.
+// Each is decoded at the size the screen needs (1024, 2048 or full), only
+// while hexagons with its label are on screen, and let go a few seconds
+// after they leave.
+const hex = { bms: {}, seen: {}, queue: [], busy: false, token: 0 };
+function levelsOf(r) {
+  return [1024, 2048, 4096].filter(n => n <= r.hexes);
+}
 function loadHexes(r) {
-  hexImgs = [];
-  if (!r.hexes) return;
-  const mine = hexImgs;
-  for (let label = 0; label < 7; label++) {
-    const im = new Image();
-    im.onload = () => {
-      if (hexImgs !== mine) return;
-      mine[label] = im;
+  for (const bm of Object.values(hex.bms)) bm.close();
+  hex.bms = {};
+  hex.seen = {};
+  hex.queue = [];
+  hex.token++;
+}
+function wantHex(label, level) {
+  const key = `${label}:${level}`;
+  hex.seen[key] = performance.now();
+  if (hex.bms[key] || hex.queue.includes(key) || hex.busy === key) return;
+  hex.queue.push(key);
+  nextHex();
+}
+async function nextHex() {
+  if (hex.busy) return;
+  // Newest wish first; skip any no longer on screen.
+  let key;
+  while ((key = hex.queue.pop()) && performance.now() - hex.seen[key] > 1500);
+  if (!key) return;
+  hex.busy = key;
+  const token = hex.token, [label, level] = key.split(":").map(Number);
+  try {
+    const bm = await bitmapOf(`${ROOT}${run.img}/hexr-h${label}.webp`, level < run.hexes ? level : 0);
+    if (token === hex.token) {
+      hex.bms[key] = bm;
       draw();
-    };
-    im.src = `${ROOT}${r.img}/hexr-h${label}.webp`;
+    } else {
+      bm.close();
+    }
+  } catch (err) {}
+  hex.busy = false;
+  nextHex();
+}
+setInterval(() => {
+  const now = performance.now();
+  for (const [key, bm] of Object.entries(hex.bms)) {
+    if (now - hex.seen[key] > 5000) {
+      bm.close();
+      delete hex.bms[key];
+    }
   }
+}, 1000);
+
+// The best decoded picture for a label: the wanted size, else the
+// largest smaller one, else any.
+function hexPicture(label, level) {
+  const have = levelsOf(run).filter(n => hex.bms[`${label}:${n}`]);
+  const pick = have.includes(level) ? level
+    : have.filter(n => n < level).pop() ?? have[0];
+  if (pick) hex.seen[`${label}:${pick}`] = performance.now();
+  return pick ? hex.bms[`${label}:${pick}`] : null;
 }
 
 // Hexagon radius in tile px: the tile is 7 hexagons wide, sqrt(3) R each.
@@ -236,10 +325,14 @@ const hexR = () => FULL[0] / (7 * Math.sqrt(3));
 
 // Draw the hexagons around the view from their own pictures, at the
 // lattice points (sqrt(3) R (q + r/2), 1.5 R r), label (3q + r) mod 7.
-// The tile drawn underneath fills any hairline between them.
+// The tile drawn underneath shows wherever a picture is not ready yet,
+// and fills any hairline between them. Below one screen px per tile px
+// the tile is already as sharp as the screen.
 function drawHexes() {
-  if (!run.hexes || FULL !== run.full || s * dpr < 0.75 || !hexImgs.some(Boolean)) return;
+  if (!run.hexes || FULL !== run.full || s * dpr < 1) return;
   const R = hexR(), w = Math.sqrt(3) * R;
+  const need = 2 * R * s * dpr;
+  const level = levelsOf(run).find(n => n >= need) ?? run.hexes;
   ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx2d.translate(innerWidth / 2, innerHeight / 2);
   ctx2d.rotate(angle);
@@ -253,7 +346,9 @@ function drawHexes() {
     for (let q = q0; q <= q1; q++) {
       const x = w * (q + r / 2);
       if (Math.hypot(x - cx, y - cy) > rad) continue;
-      const im = hexImgs[(((3 * q + r) % 7) + 7) % 7];
+      const label = (((3 * q + r) % 7) + 7) % 7;
+      wantHex(label, level);
+      const im = hexPicture(label, level);
       if (im) ctx2d.drawImage(im, x - R, y - R, 2 * R, 2 * R);
     }
   }
@@ -678,6 +773,7 @@ setInterval(() => {
 }, 200);
 
 addEventListener("resize", () => { size(); draw(); });
+document.addEventListener("fullscreenchange", () => { size(); draw(); });
 size();
 history.replaceState({ run: runIndex }, "");
 showRun(runIndex);
