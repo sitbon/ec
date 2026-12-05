@@ -17,9 +17,8 @@
   html, body { margin: 0; height: 100%; background: #000; color: #ddd; overflow: hidden; }
   body { font: 15px/1.4 system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
   #field {
-    position: fixed; inset: 0;
-    background: #000 url("i2/mosaic-1536.webp") repeat;
-    touch-action: none; cursor: grab;
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    background: #000; touch-action: none; cursor: grab;
   }
   #field.dragging { cursor: grabbing; }
   #how, #sound {
@@ -75,7 +74,7 @@
 </style>
 </head>
 <body>
-<div id="field" role="img" aria-label="Exquisite Corpse 9, tiling endlessly"></div>
+<canvas id="field" role="img" aria-label="Exquisite Corpse 9, tiling endlessly"></canvas>
 <button id="how" aria-label="How it was made">i</button>
 <button id="sound" aria-label="Sound">&#9835;</button>
 
@@ -96,56 +95,112 @@
 </div>
 
 <script>
+// The repeat tile: a small copy shown first, then the full one.
+const SMALL = "i2/mosaic-1536.webp", BIG = "i2/mosaic-3072.webp";
+const FULL = [3072, 3072];     // the full tile's size in image px
+const START = [0.5, 0.5];      // where the view starts, as a fraction of the tile
+const TONES = false;           // low swelling tones under the bowls
+const IMG = "i2";
+
 const ORDER = [[1, 1], [0, 1], [1, 0], [1, 2], [2, 1], [0, 0], [0, 2], [2, 0], [2, 2]];
 const field = document.getElementById("field");
+const ctx2d = field.getContext("2d");
 const reduce = matchMedia("(prefers-reduced-motion: reduce)");
 const SPEED = [0, 0];  // CSS px per second
+let SPIN = 0;          // radians per second
 
 function newDirection() {
   const angle = Math.random() * 2 * Math.PI;
   SPEED[0] = Math.cos(angle) * 10;
   SPEED[1] = Math.sin(angle) * 10;
+  SPIN = (Math.random() < 0.5 ? -1 : 1) * (0.15 + Math.random() * 0.6) * Math.PI / 180;
 }
 newDirection();
 const RESUME_MS = 3000;
 
-let base = 0, zoom = 1, tile = 0, x = 0, y = 0, last = 0, resumeAt = 0, paused = false;
+// The view: the tile point (cx, cy) sits at the middle of the screen, drawn
+// at s screen px per tile px, turned by angle radians.
+let base = 0, zoom = 1, s = 1, angle = 0, cx = 0, cy = 0, last = 0, resumeAt = 0, paused = false;
+let img = null, pattern = null, dpr = 1;
 const touches = new Map();
 let pinch = 0, moved = false;
 
 function size() {
-  const old = tile;
+  dpr = devicePixelRatio || 1;
+  field.width = Math.round(innerWidth * dpr);
+  field.height = Math.round(innerHeight * dpr);
   base = Math.round(Math.max(innerWidth, innerHeight) * 1.1);
   applyTile();
-  if (old) {
-    x = innerWidth / 2 - (innerWidth / 2 - x) * (tile / old);
-    y = innerHeight / 2 - (innerHeight / 2 - y) * (tile / old);
-  }
 }
 
 function applyTile() {
-  tile = base * zoom;
-  field.style.backgroundSize = `${tile}px ${tile}px`;
-  if (!field.dataset.big) {
-    field.dataset.big = "1";
-    const big = new Image();
-    big.onload = () => { field.style.backgroundImage = `url("${big.src}")`; };
-    big.src = "i2/mosaic-3072.webp";
-  }
+  s = base * zoom / FULL[0];
+}
+
+function usePicture(src) {
+  const im = new Image();
+  im.onload = () => {
+    if (img && img.width >= im.width) return;
+    img = im;
+    pattern = ctx2d.createPattern(im, "repeat");
+    draw();
+  };
+  im.src = src;
+  return im;
+}
+
+function wrap() {
+  cx = ((cx % FULL[0]) + FULL[0]) % FULL[0];
+  cy = ((cy % FULL[1]) + FULL[1]) % FULL[1];
+}
+
+// Screen point (CSS px) to tile point.
+function toTile(px, py) {
+  const dx = (px - innerWidth / 2) / s, dy = (py - innerHeight / 2) / s;
+  const c = Math.cos(angle), n = Math.sin(angle);
+  return [cx + c * dx + n * dy, cy - n * dx + c * dy];
+}
+
+// Put tile point t under screen point (px, py) at the current zoom and angle.
+function pin(t, px, py) {
+  const dx = (px - innerWidth / 2) / s, dy = (py - innerHeight / 2) / s;
+  const c = Math.cos(angle), n = Math.sin(angle);
+  cx = t[0] - (c * dx + n * dy);
+  cy = t[1] - (-n * dx + c * dy);
+}
+
+function panBy(dx, dy) {
+  pin(toTile(innerWidth / 2 - dx, innerHeight / 2 - dy), innerWidth / 2, innerHeight / 2);
 }
 
 function draw() {
-  x = ((x % tile) + tile) % tile;
-  y = ((y % tile) + tile) % tile;
-  field.style.backgroundPosition = `${x}px ${y}px`;
+  wrap();
+  ctx2d.setTransform(1, 0, 0, 1, 0, 0);
+  ctx2d.fillStyle = "#000";
+  ctx2d.fillRect(0, 0, field.width, field.height);
+  if (!pattern) return;
+  const k = FULL[0] / img.width;  // tile px per picture px
+  ctx2d.imageSmoothingEnabled = true;
+  ctx2d.imageSmoothingQuality = "high";
+  ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx2d.translate(innerWidth / 2, innerHeight / 2);
+  ctx2d.rotate(angle);
+  ctx2d.scale(s * k, s * k);
+  ctx2d.translate(-cx / k, -cy / k);
+  // Cover the screen: the circle around it, in picture px.
+  const r = Math.hypot(innerWidth, innerHeight) / 2 / (s * k) + 2;
+  ctx2d.fillStyle = pattern;
+  ctx2d.fillRect(cx / k - r, cy / k - r, 2 * r, 2 * r);
 }
 
 function frame(t) {
   const dt = last ? Math.min((t - last) / 1000, 0.1) : 0;
   last = t;
   if (!touches.size && !paused && !reduce.matches && t >= resumeAt) {
-    x += SPEED[0] * dt;
-    y += SPEED[1] * dt;
+    panBy(SPEED[0] * dt, SPEED[1] * dt);
+    const mid = toTile(innerWidth / 2, innerHeight / 2);
+    angle += SPIN * dt;
+    pin(mid, innerWidth / 2, innerHeight / 2);
     draw();
   }
   requestAnimationFrame(frame);
@@ -159,15 +214,17 @@ function toggleFullscreen() {
   else goFullscreen();
 }
 
-function zoomAt(factor, cx, cy) {
-  const most = (3072 * 10) / devicePixelRatio / base;
+function clampZoom(z) {
+  const most = (FULL[0] * 10) / dpr / base;
   const least = 6 / base;
-  const next = Math.min(most, Math.max(least, zoom * factor));
-  const ratio = next / zoom;
-  x = cx - (cx - x) * ratio;
-  y = cy - (cy - y) * ratio;
-  zoom = next;
+  return Math.min(most, Math.max(least, z));
+}
+
+function zoomAt(factor, px, py) {
+  const t = toTile(px, py);
+  zoom = clampZoom(zoom * factor);
   applyTile();
+  pin(t, px, py);
   draw();
 }
 
@@ -175,6 +232,7 @@ function spread() {
   const [a, b] = [...touches.values()];
   return {
     d: Math.hypot(a.x - b.x, a.y - b.y),
+    a: Math.atan2(b.y - a.y, b.x - a.x),
     cx: (a.x + b.x) / 2,
     cy: (a.y + b.y) / 2,
   };
@@ -192,9 +250,17 @@ field.addEventListener("pointermove", e => {
   if (touches.size >= 2 && pinch) {
     p.x = e.clientX; p.y = e.clientY;
     const now = spread();
-    x += now.cx - pinch.cx;
-    y += now.cy - pinch.cy;
-    zoomAt(now.d / pinch.d, now.cx, now.cy);
+    // The tile point under the fingers' middle stays under it while they
+    // move, spread and twist.
+    const t = toTile(pinch.cx, pinch.cy);
+    zoom = clampZoom(zoom * now.d / pinch.d);
+    applyTile();
+    let turn = now.a - pinch.a;
+    if (turn > Math.PI) turn -= 2 * Math.PI;
+    if (turn < -Math.PI) turn += 2 * Math.PI;
+    angle += turn;
+    pin(t, now.cx, now.cy);
+    draw();
     moved = true;
     pinch = now;
     return;
@@ -202,8 +268,7 @@ field.addEventListener("pointermove", e => {
   p.moved += Math.abs(e.clientX - p.x) + Math.abs(e.clientY - p.y);
   if (p.moved < 6) return;
   moved = true;
-  x += e.clientX - p.x;
-  y += e.clientY - p.y;
+  panBy(e.clientX - p.x, e.clientY - p.y);
   p.x = e.clientX; p.y = e.clientY;
   draw();
 });
@@ -239,10 +304,10 @@ ORDER.forEach(([r, c], step) => {
   const b = document.createElement("button");
   b.className = "cell";
   b.setAttribute("aria-label", `Painter ${step + 1}`);
-  b.innerHTML = `<img src="i2/cell-${n}.webp" alt="" loading="lazy"><span>${step + 1}</span>`;
+  b.innerHTML = `<img src="${IMG}/cell-${n}.webp" alt="" loading="lazy"><span>${step + 1}</span>`;
   b.addEventListener("click", () => {
-    document.getElementById("look-in").src = `i2/input-${n}.webp`;
-    document.getElementById("look-out").src = `i2/cell-${n}.webp`;
+    document.getElementById("look-in").src = `${IMG}/input-${n}.webp`;
+    document.getElementById("look-out").src = `${IMG}/cell-${n}.webp`;
     look.classList.add("open");
     history.pushState({ view: "look" }, "");
   });
@@ -318,7 +383,40 @@ function startAudio() {
     o.start();
   }
   audio = { ctx, master, tone };
+  if (TONES) startTones(ctx, master);
   strikeLater(0.5);
+}
+
+// Low tones at 432 Hz divided by 8, 6, 4, 3 and 2. Each swells in and out
+// on its own, its period wandering at random between 6 and 25 s.
+const TONE_LEVELS = [[54, 0.09], [72, 0.075], [108, 0.055], [144, 0.04], [216, 0.028]];
+function startTones(ctx, out) {
+  const SWELL = new Float32Array(64);
+  for (let i = 0; i < 64; i++) SWELL[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / 63);
+  const voices = TONE_LEVELS.map(([f, peak]) => {
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    g.connect(out);
+    const o = ctx.createOscillator();
+    o.frequency.value = f;
+    o.connect(g);
+    o.start();
+    const period = 6 + Math.random() * 19;
+    return { g, peak, period, endAt: ctx.currentTime + Math.random() * period / 2 };
+  });
+  setInterval(() => {
+    const now = ctx.currentTime;
+    for (const v of voices) {
+      if (now < v.endAt - 0.2) continue;
+      v.period = Math.min(25, Math.max(6, v.period + (Math.random() * 2 - 1) * 4));
+      const at = Math.max(now + 0.05, v.endAt);
+      const curve = SWELL.map(x => x * v.peak);
+      try {
+        v.g.gain.setValueCurveAtTime(curve, at, v.period);
+        v.endAt = at + v.period;
+      } catch (err) {}
+    }
+  }, 250);
 }
 
 function strike() {
@@ -388,8 +486,10 @@ setInterval(() => {
 
 addEventListener("resize", () => { size(); draw(); });
 size();
-x = innerWidth / 2 - tile / 2;
-y = innerHeight / 2 - tile / 2;
+cx = FULL[0] * START[0];
+cy = FULL[1] * START[1];
+usePicture(SMALL);
+usePicture(BIG);
 draw();
 requestAnimationFrame(frame);
 </script>
