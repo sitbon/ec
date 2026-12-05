@@ -144,8 +144,10 @@ function frame(t) {
 function goFullscreen() {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
 }
-addEventListener("pointerdown", goFullscreen);
-addEventListener("pointerup", goFullscreen);
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  else goFullscreen();
+}
 
 function zoomAt(factor, cx, cy) {
   const most = (3072 * 10) / devicePixelRatio / base;
@@ -200,7 +202,12 @@ function release(e) {
   pinch = touches.size >= 2 ? spread() : 0;
   if (touches.size) return;
   field.classList.remove("dragging");
-  if (moved) resumeAt = performance.now() + RESUME_MS;
+  if (moved) {
+    resumeAt = performance.now() + RESUME_MS;
+    if (e.type === "pointerup") goFullscreen();
+  } else if (e.type === "pointerup") {
+    toggleFullscreen();
+  }
   moved = false;
 }
 field.addEventListener("wheel", e => {
