@@ -30,6 +30,14 @@
   }
   #sound { right: 66px; font: 15px/1 system-ui, sans-serif; }
   #sound.off { opacity: .45; text-decoration: line-through; }
+  #prev, #next {
+    position: fixed; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom));
+    width: 40px; height: 40px; border-radius: 50%;
+    border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.45);
+    color: rgba(255,255,255,.8); font: 18px/38px system-ui, sans-serif; text-align: center;
+    text-decoration: none; backdrop-filter: blur(4px);
+  }
+  #next { left: 66px; }
   #panel {
     position: fixed; inset: 0; background: rgba(0,0,0,.92);
     display: none; flex-direction: column; align-items: center; justify-content: center;
@@ -77,6 +85,8 @@
 <canvas id="field" role="img" aria-label="Exquisite Corpse 12, tiling endlessly"></canvas>
 <button id="how" aria-label="How it was made">i</button>
 <button id="sound" aria-label="Sound">&#9835;</button>
+<a id="prev" aria-label="Previous">&larr;</a>
+<a id="next" aria-label="Next">&rarr;</a>
 
 <div id="panel" aria-hidden="true">
   <button class="back" type="button">&larr; Back to the picture</button>
@@ -101,6 +111,16 @@ const FULL = [3072, 3072];     // the full tile's size in image px
 const START = [0.5, 0.5];      // where the view starts, as a fraction of the tile
 const TONES = true;           // low swelling tones under the bowls
 const IMG = "img";
+
+// The runs in order, by folder from the site's root; the arrows loop.
+const PAGES = ["", "10/", "11/", "12/"];
+const HERE = "12/";
+{
+  const up = HERE ? "../" : "";
+  const i = PAGES.indexOf(HERE), n = PAGES.length;
+  document.getElementById("prev").href = `${up}${PAGES[(i + n - 1) % n]}index.html`;
+  document.getElementById("next").href = `${up}${PAGES[(i + 1) % n]}index.html`;
+}
 
 const ORDER = [[1, 1], [0, 1], [1, 0], [1, 2], [2, 1], [0, 0], [0, 2], [2, 0], [2, 2]];
 const field = document.getElementById("field");
