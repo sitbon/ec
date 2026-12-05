@@ -108,7 +108,10 @@
 
 <script>
 // The runs in order; the arrows loop through them. Paths are from the
-// site's root. start is where the view starts, as a fraction of the tile.
+// site's root. start is where the view starts, as a fraction of the tile;
+// most is the closest zoom, in screen px per tile px (10 when not given).
+// A hexagon run's tile is a preview under its hexagons, each drawn from
+// its own picture (hexr-hN.webp, hexes px square) once close enough.
 const SQUARES = [[1, 1], [0, 1], [1, 0], [1, 2], [2, 1], [0, 0], [0, 2], [2, 0], [2, 2]];
 const NINE = "Nine Gemini painters each saw only slivers of their neighbors' edges.";
 const RUNS = [
@@ -122,7 +125,7 @@ const RUNS = [
   },
   {
     dir: "11/", n: 11, img: "11/img", small: "tile-1552.webp", big: "tile-3104.webp",
-    full: [3104, 5376], start: [0, 0], tones: true, cells: "hex",
+    full: [3104, 5376], start: [0, 0], tones: true, cells: "hex", hexes: 1024, most: 4,
     line: "Seven Gemini painters, each a hexagon, each saw only slivers of its neighbors' edges.",
   },
   {
@@ -132,7 +135,7 @@ const RUNS = [
   },
   {
     dir: "13/", n: 13, img: "13/img", small: "tile-1552.webp", big: "tile-3104.webp",
-    full: [3104, 5376], start: [0, 0], tones: true, cells: "hex",
+    full: [3104, 5376], start: [0, 0], tones: true, cells: "hex", hexes: 4096, most: 16,
     line: "Seven Gemini painters, each a hexagon, each saw only slivers of its neighbors' edges.",
   },
 ];
@@ -210,6 +213,52 @@ function loadPictures(r) {
   }
 }
 
+// A hexagon run's own pictures, by label. Each is a square with its
+// hexagon inscribed (pointy top) and clear outside it.
+let hexImgs = [];
+function loadHexes(r) {
+  hexImgs = [];
+  if (!r.hexes) return;
+  const mine = hexImgs;
+  for (let label = 0; label < 7; label++) {
+    const im = new Image();
+    im.onload = () => {
+      if (hexImgs !== mine) return;
+      mine[label] = im;
+      draw();
+    };
+    im.src = `${ROOT}${r.img}/hexr-h${label}.webp`;
+  }
+}
+
+// Hexagon radius in tile px: the tile is 7 hexagons wide, sqrt(3) R each.
+const hexR = () => FULL[0] / (7 * Math.sqrt(3));
+
+// Draw the hexagons around the view from their own pictures, at the
+// lattice points (sqrt(3) R (q + r/2), 1.5 R r), label (3q + r) mod 7.
+// The tile drawn underneath fills any hairline between them.
+function drawHexes() {
+  if (!run.hexes || FULL !== run.full || s * dpr < 0.75 || !hexImgs.some(Boolean)) return;
+  const R = hexR(), w = Math.sqrt(3) * R;
+  ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx2d.translate(innerWidth / 2, innerHeight / 2);
+  ctx2d.rotate(angle);
+  ctx2d.scale(s, s);
+  ctx2d.translate(-cx, -cy);
+  const rad = Math.hypot(innerWidth, innerHeight) / 2 / s + R;
+  const r0 = Math.floor((cy - rad) / (1.5 * R)), r1 = Math.ceil((cy + rad) / (1.5 * R));
+  for (let r = r0; r <= r1; r++) {
+    const y = 1.5 * R * r;
+    const q0 = Math.floor((cx - rad) / w - r / 2), q1 = Math.ceil((cx + rad) / w - r / 2);
+    for (let q = q0; q <= q1; q++) {
+      const x = w * (q + r / 2);
+      if (Math.hypot(x - cx, y - cy) > rad) continue;
+      const im = hexImgs[(((3 * q + r) % 7) + 7) % 7];
+      if (im) ctx2d.drawImage(im, x - R, y - R, 2 * R, 2 * R);
+    }
+  }
+}
+
 function wrap() {
   cx = ((cx % FULL[0]) + FULL[0]) % FULL[0];
   cy = ((cy % FULL[1]) + FULL[1]) % FULL[1];
@@ -252,6 +301,7 @@ function draw() {
   const r = Math.hypot(innerWidth, innerHeight) / 2 / (s * k) + 2;
   ctx2d.fillStyle = pattern;
   ctx2d.fillRect(cx / k - r, cy / k - r, 2 * r, 2 * r);
+  drawHexes();
 }
 
 function frame(t) {
@@ -276,7 +326,7 @@ function toggleFullscreen() {
 }
 
 function clampZoom(z) {
-  const most = (FULL[0] * 10) / dpr / base;
+  const most = (FULL[0] * (run.most || 10)) / dpr / base;
   const least = 6 / base;
   return Math.min(most, Math.max(least, z));
 }
@@ -423,6 +473,7 @@ function showRun(i) {
   document.getElementById("next").href = runPath(RUNS[(i + 1) % n]);
   buildGrid(run);
   loadPictures(run);
+  loadHexes(run);
   newDirection();
   resumeAt = 0;
   setTones();
