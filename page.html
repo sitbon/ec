@@ -101,11 +101,16 @@ const RESUME_MS = 3000;
 
 let base = 0, zoom = 1, tile = 0, x = 0, y = 0, last = 0, resumeAt = 0, paused = false;
 const touches = new Map();
-let pinch = 0;
+let pinch = 0, moved = false;
 
 function size() {
+  const old = tile;
   base = Math.round(Math.max(innerWidth, innerHeight) * 1.1);
   applyTile();
+  if (old) {
+    x = innerWidth / 2 - (innerWidth / 2 - x) * (tile / old);
+    y = innerHeight / 2 - (innerHeight / 2 - y) * (tile / old);
+  }
 }
 
 function applyTile() {
@@ -164,7 +169,7 @@ function spread() {
 }
 
 field.addEventListener("pointerdown", e => {
-  touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: 0 });
   field.setPointerCapture(e.pointerId);
   field.classList.add("dragging");
   if (touches.size === 2) pinch = spread();
@@ -178,9 +183,13 @@ field.addEventListener("pointermove", e => {
     x += now.cx - pinch.cx;
     y += now.cy - pinch.cy;
     zoomAt(now.d / pinch.d, now.cx, now.cy);
+    moved = true;
     pinch = now;
     return;
   }
+  p.moved += Math.abs(e.clientX - p.x) + Math.abs(e.clientY - p.y);
+  if (p.moved < 6) return;
+  moved = true;
   x += e.clientX - p.x;
   y += e.clientY - p.y;
   p.x = e.clientX; p.y = e.clientY;
@@ -191,7 +200,8 @@ function release(e) {
   pinch = touches.size >= 2 ? spread() : 0;
   if (touches.size) return;
   field.classList.remove("dragging");
-  resumeAt = performance.now() + RESUME_MS;
+  if (moved) resumeAt = performance.now() + RESUME_MS;
+  moved = false;
 }
 field.addEventListener("wheel", e => {
   e.preventDefault();
@@ -245,7 +255,10 @@ look.addEventListener("click", e => { if (e.target === look) goBack(); });
 addEventListener("keydown", e => { if (e.key === "Escape") goBack(); });
 
 addEventListener("resize", () => { size(); draw(); });
-size(); draw();
+size();
+x = innerWidth / 2 - tile / 2;
+y = innerHeight / 2 - tile / 2;
+draw();
 requestAnimationFrame(frame);
 </script>
 </body>
