@@ -53,6 +53,11 @@
     margin-top: 18px; background: none; border: 1px solid rgba(255,255,255,.3);
     color: #ccc; padding: 8px 20px; border-radius: 18px; font: inherit; cursor: pointer;
   }
+  .back {
+    position: fixed; left: 12px; top: calc(12px + env(safe-area-inset-top));
+    background: rgba(0,0,0,.5); border: 1px solid rgba(255,255,255,.3); color: #ddd;
+    padding: 8px 16px; border-radius: 18px; font: inherit; cursor: pointer; z-index: 2;
+  }
   #look {
     position: fixed; inset: 0; background: rgba(0,0,0,.95); display: none;
     align-items: center; justify-content: center; flex-direction: column; gap: 12px;
@@ -72,6 +77,7 @@
 <button id="how" aria-label="How it was made">i</button>
 
 <div id="panel" aria-hidden="true">
+  <button class="back" type="button">&larr; Back to the picture</button>
   <h1>Exquisite Corpse 9</h1>
   <p>Nine Gemini painters each saw only slivers of their neighbors' edges.</p>
   <div id="grid"></div>
@@ -79,6 +85,7 @@
 </div>
 
 <div id="look" aria-hidden="true">
+  <button class="back" type="button">&larr; Back to the nine</button>
   <figure>
     <div><img id="look-in" alt=""><small>saw</small></div>
     <div><img id="look-out" alt=""><small>painted</small></div>
@@ -125,7 +132,8 @@ function frame(t) {
 function goFullscreen() {
   if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
 }
-addEventListener("pointerdown", goFullscreen, { once: true });
+addEventListener("pointerdown", goFullscreen);
+addEventListener("pointerup", goFullscreen);
 
 field.addEventListener("pointerdown", e => {
   drag = { id: e.pointerId, px: e.clientX, py: e.clientY, moved: 0 };
@@ -140,11 +148,9 @@ field.addEventListener("pointermove", e => {
 });
 function release(e) {
   if (!drag || e.pointerId !== drag.id) return;
-  const tapped = drag.moved < 6;
   drag = null;
   field.classList.remove("dragging");
   resumeAt = performance.now() + RESUME_MS;
-  if (tapped) openPanel();
 }
 field.addEventListener("pointerup", release);
 field.addEventListener("pointercancel", release);
@@ -163,25 +169,34 @@ ORDER.forEach(([r, c], step) => {
     document.getElementById("look-in").src = `img/input-${n}.webp`;
     document.getElementById("look-out").src = `img/cell-${n}.webp`;
     look.classList.add("open");
+    history.pushState({ view: "look" }, "");
   });
   cells[r * 3 + c] = b;
 });
 cells.forEach(b => grid.appendChild(b));
 
-function openPanel() { paused = true; panel.classList.add("open"); }
+function openPanel() {
+  paused = true;
+  panel.classList.add("open");
+  history.pushState({ view: "panel" }, "");
+}
 function closePanel() {
   panel.classList.remove("open");
   paused = false;
   resumeAt = performance.now() + 600;
 }
-document.getElementById("how").addEventListener("click", openPanel);
-document.getElementById("close").addEventListener("click", closePanel);
-look.addEventListener("click", () => look.classList.remove("open"));
-addEventListener("keydown", e => {
-  if (e.key !== "Escape") return;
+function goBack() {
+  if (look.classList.contains("open") || panel.classList.contains("open")) history.back();
+}
+addEventListener("popstate", () => {
   if (look.classList.contains("open")) look.classList.remove("open");
-  else closePanel();
+  else if (panel.classList.contains("open")) closePanel();
 });
+document.getElementById("how").addEventListener("click", openPanel);
+document.getElementById("close").addEventListener("click", goBack);
+document.querySelectorAll(".back").forEach(b => b.addEventListener("click", goBack));
+look.addEventListener("click", e => { if (e.target === look) goBack(); });
+addEventListener("keydown", e => { if (e.key === "Escape") goBack(); });
 
 addEventListener("resize", () => { size(); draw(); });
 size(); draw();
