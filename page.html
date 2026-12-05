@@ -143,7 +143,7 @@ addEventListener("pointerdown", goFullscreen);
 addEventListener("pointerup", goFullscreen);
 
 function zoomAt(factor, cx, cy) {
-  const most = (3072 * 2) / devicePixelRatio / base;
+  const most = (3072 * 10) / devicePixelRatio / base;
   const least = 6 / base;
   const next = Math.min(most, Math.max(least, zoom * factor));
   const ratio = next / zoom;
