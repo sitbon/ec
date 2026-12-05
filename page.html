@@ -4,14 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000">
-<title>Exquisite Corpse 9</title>
-<meta name="description" content="Nine Gemini painters each saw only slivers of their neighbors' edges.">
-<meta property="og:title" content="Exquisite Corpse 9">
-<meta property="og:description" content="Nine Gemini painters each saw only slivers of their neighbors' edges.">
-<meta property="og:image" content="https://sitbon.github.io/ec/i2/mosaic-1536.webp">
-<meta property="og:url" content="https://sitbon.github.io/ec/">
+<title>Exquisite Corpse</title>
 <meta name="twitter:card" content="summary_large_image">
-<link rel="preload" as="image" href="i2/mosaic-1536.webp">
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: #000; color: #ddd; overflow: hidden; }
@@ -25,7 +19,8 @@
     position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom));
     width: 40px; height: 40px; border-radius: 50%;
     border: 0; background: none; text-shadow: 0 0 4px rgba(0,0,0,.9), 0 1px 2px rgba(0,0,0,.8);
-    color: rgba(255,255,255,.8); font: 18px/1 Georgia, serif; cursor: pointer;  }
+    color: rgba(255,255,255,.8); font: 18px/1 Georgia, serif; cursor: pointer;
+  }
   #sound { right: 66px; font: 15px/1 system-ui, sans-serif; }
   #sound.off { opacity: .45; text-decoration: line-through; }
   #prev, #next {
@@ -45,17 +40,26 @@
   #panel.open { display: flex; }
   h1 { font: 400 22px/1.2 Georgia, serif; letter-spacing: .04em; margin: 0 0 6px; color: #eee; }
   p { margin: 0 0 18px; color: #999; text-align: center; max-width: 32em; }
-  #grid {
+  #grid.square {
     display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
     width: min(92vw, 70vh, 560px);
   }
-  .cell { position: relative; aspect-ratio: 1; padding: 0; border: 0; background: #111; cursor: pointer; }
+  .square .cell { position: relative; aspect-ratio: 1; padding: 0; border: 0; background: #111; cursor: pointer; }
+  .square .cell span { left: 6px; top: 6px; }
+  #grid.hex {
+    position: relative; aspect-ratio: 5.196 / 5;
+    width: min(92vw, 72vh, 580px);
+  }
+  .hex .cell {
+    position: absolute; width: 38.49%; height: 40%; padding: 0; border: 0; background: none; cursor: pointer;
+    clip-path: polygon(50% 0, 93.3% 25%, 93.3% 75%, 50% 100%, 6.7% 75%, 6.7% 25%);
+  }
+  .hex .cell span { left: 50%; top: 22%; transform: translateX(-50%); }
   .cell img { width: 100%; height: 100%; display: block; object-fit: cover; }
   .cell span {
-    position: absolute; left: 6px; top: 6px; min-width: 22px; height: 22px; padding: 0 6px;
+    position: absolute; min-width: 22px; height: 22px; padding: 0 6px;
     border-radius: 11px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; line-height: 22px;
   }
-  .cell.seen img { opacity: 1; }
   #close {
     margin-top: 18px; background: none; border: 1px solid rgba(255,255,255,.3);
     color: #ccc; padding: 8px 20px; border-radius: 18px; font: inherit; cursor: pointer;
@@ -80,7 +84,7 @@
 </style>
 </head>
 <body>
-<canvas id="field" role="img" aria-label="Exquisite Corpse 9, tiling endlessly"></canvas>
+<canvas id="field" role="img"></canvas>
 <button id="how" aria-label="How it was made">i</button>
 <button id="sound" aria-label="Sound">&#9835;</button>
 <a id="prev" aria-label="Previous">&larr;</a>
@@ -88,14 +92,14 @@
 
 <div id="panel" aria-hidden="true">
   <button class="back" type="button">&larr; Back to the picture</button>
-  <h1>Exquisite Corpse 9</h1>
-  <p>Nine Gemini painters each saw only slivers of their neighbors' edges.</p>
+  <h1 id="title"></h1>
+  <p id="line"></p>
   <div id="grid"></div>
   <button id="close">Close</button>
 </div>
 
 <div id="look" aria-hidden="true">
-  <button class="back" type="button">&larr; Back to the nine</button>
+  <button class="back" type="button" id="look-back"></button>
   <figure>
     <div><img id="look-in" alt=""><small>saw</small></div>
     <div><img id="look-out" alt=""><small>painted</small></div>
@@ -103,24 +107,43 @@
 </div>
 
 <script>
-// The repeat tile: a small copy shown first, then the full one.
-const SMALL = "i2/mosaic-1536.webp", BIG = "i2/mosaic-3072.webp";
-const FULL = [3072, 3072];     // the full tile's size in image px
-const START = [0.5, 0.5];      // where the view starts, as a fraction of the tile
-const TONES = false;           // low swelling tones under the bowls
-const IMG = "i2";
+// The runs in order; the arrows loop through them. Paths are from the
+// site's root. start is where the view starts, as a fraction of the tile.
+const SQUARES = [[1, 1], [0, 1], [1, 0], [1, 2], [2, 1], [0, 0], [0, 2], [2, 0], [2, 2]];
+const NINE = "Nine Gemini painters each saw only slivers of their neighbors' edges.";
+const RUNS = [
+  {
+    dir: "", n: 9, img: "i2", small: "mosaic-1536.webp", big: "mosaic-3072.webp",
+    full: [3072, 3072], start: [0.5, 0.5], tones: false, line: NINE, cells: "square",
+  },
+  {
+    dir: "10/", n: 10, img: "10/img", small: "mosaic-1536.webp", big: "mosaic-3072.webp",
+    full: [3072, 3072], start: [0.5, 0.5], tones: false, line: NINE, cells: "square",
+  },
+  {
+    dir: "11/", n: 11, img: "11/img", small: "tile-1552.webp", big: "tile-3104.webp",
+    full: [3104, 5376], start: [0, 0], tones: true, cells: "hex",
+    line: "Seven Gemini painters, each a hexagon, each saw only slivers of its neighbors' edges.",
+  },
+  {
+    dir: "12/", n: 12, img: "12/img", small: "mosaic-1536.webp", big: "mosaic-3072.webp",
+    full: [3072, 3072], start: [0.5, 0.5], tones: true, cells: "square",
+    line: "Nine Gemini painters each saw only slivers of their neighbors' edges, turned so none knew which way was up.",
+  },
+];
 
-// The runs in order, by folder from the site's root; the arrows loop.
-const PAGES = ["", "10/", "11/", "12/"];
-const HERE = "";
-{
-  const up = HERE ? "../" : "";
-  const i = PAGES.indexOf(HERE), n = PAGES.length;
-  document.getElementById("prev").href = `${up}${PAGES[(i + n - 1) % n]}index.html`;
-  document.getElementById("next").href = `${up}${PAGES[(i + 1) % n]}index.html`;
-}
+// Where the site's root is, which run this address names, and whether
+// addresses here end in index.html.
+const where = location.pathname.match(/^(.*\/)(\d+\/)(index\.html)?$/)
+  || location.pathname.match(/^(.*\/)()(index\.html)?$/)
+  || [null, "/", "", ""];
+const ROOT = where[1], SUFFIX = where[3] || "";
+const runAt = path => {
+  const m = path.match(/(\d+)\/(index\.html)?$/);
+  return Math.max(0, RUNS.findIndex(r => r.dir === (m ? `${m[1]}/` : "")));
+};
+let run = null, runIndex = runAt(location.pathname), FULL = [1, 1];
 
-const ORDER = [[1, 1], [0, 1], [1, 0], [1, 2], [2, 1], [0, 0], [0, 2], [2, 0], [2, 2]];
 const field = document.getElementById("field");
 const ctx2d = field.getContext("2d");
 const reduce = matchMedia("(prefers-reduced-motion: reduce)");
@@ -139,7 +162,7 @@ const RESUME_MS = 3000;
 // The view: the tile point (cx, cy) sits at the middle of the screen, drawn
 // at s screen px per tile px, turned by angle radians.
 let base = 0, zoom = 1, s = 1, angle = 0, cx = 0, cy = 0, last = 0, resumeAt = 0, paused = false;
-let img = null, pattern = null, dpr = 1;
+let img = null, pattern = null, dpr = 1, loading = 0;
 const touches = new Map();
 let pinch = 0, moved = false;
 
@@ -155,16 +178,31 @@ function applyTile() {
   s = base * zoom / FULL[0];
 }
 
-function usePicture(src) {
-  const im = new Image();
-  im.onload = () => {
-    if (img && img.width >= im.width) return;
-    img = im;
-    pattern = ctx2d.createPattern(im, "repeat");
-    draw();
-  };
-  im.src = src;
-  return im;
+// Show a run's small picture, then its full one. The first to arrive
+// replaces the last run's picture and starts the view on its center.
+function loadPictures(r) {
+  const token = ++loading;
+  let first = true;
+  for (const name of [r.small, r.big]) {
+    const im = new Image();
+    im.onload = () => {
+      if (token !== loading) return;
+      if (!first && img && img.width >= im.width) return;
+      if (first) {
+        first = false;
+        FULL = r.full;
+        zoom = 1;
+        angle = 0;
+        applyTile();
+        cx = FULL[0] * r.start[0];
+        cy = FULL[1] * r.start[1];
+      }
+      img = im;
+      pattern = ctx2d.createPattern(im, "repeat");
+      draw();
+    };
+    im.src = `${ROOT}${r.img}/${name}`;
+  }
 }
 
 function wrap() {
@@ -316,22 +354,87 @@ field.addEventListener("pointercancel", release);
 const panel = document.getElementById("panel");
 const look = document.getElementById("look");
 const grid = document.getElementById("grid");
-const cells = Array(9);
-ORDER.forEach(([r, c], step) => {
-  const n = String(step).padStart(2, "0");
+
+function showLook(input, output) {
+  document.getElementById("look-in").src = input;
+  document.getElementById("look-out").src = output;
+  look.classList.add("open");
+  history.pushState({ view: "look" }, "");
+}
+
+function cellButton(step, picture, input) {
   const b = document.createElement("button");
   b.className = "cell";
   b.setAttribute("aria-label", `Painter ${step + 1}`);
-  b.innerHTML = `<img src="${IMG}/cell-${n}.webp" alt="" loading="lazy"><span>${step + 1}</span>`;
-  b.addEventListener("click", () => {
-    document.getElementById("look-in").src = `${IMG}/input-${n}.webp`;
-    document.getElementById("look-out").src = `${IMG}/cell-${n}.webp`;
-    look.classList.add("open");
-    history.pushState({ view: "look" }, "");
+  b.innerHTML = `<img src="${picture}" alt="" loading="lazy"><span>${step + 1}</span>`;
+  b.addEventListener("click", () => showLook(input, picture));
+  return b;
+}
+
+// Painting order for the hexagons: each one's label; label 0 is the center,
+// the others its neighbors at axial (q, r) on a pointy-top grid.
+const HEX_ORDER = [0, 3, 1, 5, 4, 6, 2];
+const AXIAL = { 0: [0, 0], 3: [1, 0], 1: [0, 1], 5: [-1, 1], 4: [-1, 0], 6: [0, -1], 2: [1, -1] };
+
+function buildGrid(r) {
+  grid.replaceChildren();
+  grid.className = r.cells;
+  const at = `${ROOT}${r.img}/`;
+  if (r.cells === "hex") {
+    HEX_ORDER.forEach((label, step) => {
+      const n = `${step}-h${label}`;
+      const [q, rr] = AXIAL[label];
+      // In hexagon radii: the flower is 3 sqrt(3) wide and 5 tall, each
+      // picture a 2 by 2 square around its hexagon's center.
+      const x = Math.sqrt(3) * (q + rr / 2), y = 1.5 * rr;
+      const b = cellButton(step, `${at}hex-${n}.webp`, `${at}input-${n}.webp`);
+      b.style.left = `${(3 * Math.sqrt(3) / 2 + x - 1) / (3 * Math.sqrt(3)) * 100}%`;
+      b.style.top = `${(2.5 + y - 1) / 5 * 100}%`;
+      grid.appendChild(b);
+    });
+    return;
+  }
+  const cells = Array(9);
+  SQUARES.forEach(([row, col], step) => {
+    const n = String(step).padStart(2, "0");
+    cells[row * 3 + col] = cellButton(step, `${at}cell-${n}.webp`, `${at}input-${n}.webp`);
   });
-  cells[r * 3 + c] = b;
-});
-cells.forEach(b => grid.appendChild(b));
+  cells.forEach(b => grid.appendChild(b));
+}
+
+const runPath = r => `${ROOT}${r.dir}${SUFFIX}`;
+
+function showRun(i) {
+  runIndex = i;
+  run = RUNS[i];
+  const title = `Exquisite Corpse ${run.n}`;
+  document.title = title;
+  document.getElementById("title").textContent = title;
+  document.getElementById("line").textContent = run.line;
+  document.getElementById("look-back").textContent = `← Back to the ${run.cells === "hex" ? "seven" : "nine"}`;
+  field.setAttribute("aria-label", `${title}, tiling endlessly`);
+  const n = RUNS.length;
+  document.getElementById("prev").href = runPath(RUNS[(i + n - 1) % n]);
+  document.getElementById("next").href = runPath(RUNS[(i + 1) % n]);
+  buildGrid(run);
+  loadPictures(run);
+  newDirection();
+  resumeAt = 0;
+  setTones();
+}
+
+function stepRun(by) {
+  const n = RUNS.length;
+  const i = (runIndex + by + n) % n;
+  history.pushState({ run: i }, "", runPath(RUNS[i]));
+  showRun(i);
+}
+for (const [id, by] of [["prev", -1], ["next", 1]]) {
+  document.getElementById(id).addEventListener("click", e => {
+    e.preventDefault();
+    stepRun(by);
+  });
+}
 
 function openPanel() {
   paused = true;
@@ -349,6 +452,10 @@ function goBack() {
 addEventListener("popstate", () => {
   if (look.classList.contains("open")) look.classList.remove("open");
   else if (panel.classList.contains("open")) closePanel();
+  else {
+    const i = runAt(location.pathname);
+    if (i !== runIndex) showRun(i);
+  }
 });
 document.getElementById("how").addEventListener("click", openPanel);
 document.getElementById("close").addEventListener("click", goBack);
@@ -400,9 +507,21 @@ function startAudio() {
     o.connect(drone);
     o.start();
   }
-  audio = { ctx, master, tone };
-  if (TONES) startTones(ctx, master);
+  const tones = ctx.createGain();
+  tones.gain.value = run && run.tones ? 1 : 0;
+  tones.connect(master);
+  audio = { ctx, master, tone, tones };
+  startTones(ctx, tones);
   strikeLater(0.5);
+}
+
+// Runs with tones fade them in over a few seconds; the others fade them out.
+function setTones() {
+  if (!audio) return;
+  const g = audio.tones.gain, t = audio.ctx.currentTime;
+  g.cancelScheduledValues(t);
+  g.setValueAtTime(g.value, t);
+  g.linearRampToValueAtTime(run.tones ? 1 : 0, t + 4);
 }
 
 // Low tones at 432 Hz divided by 8, 6, 4, 3 and 2. Each swells in and out
@@ -504,11 +623,8 @@ setInterval(() => {
 
 addEventListener("resize", () => { size(); draw(); });
 size();
-cx = FULL[0] * START[0];
-cy = FULL[1] * START[1];
-usePicture(SMALL);
-usePicture(BIG);
-draw();
+history.replaceState({ run: runIndex }, "");
+showRun(runIndex);
 requestAnimationFrame(frame);
 </script>
 </body>

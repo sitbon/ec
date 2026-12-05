@@ -15,7 +15,7 @@
 </head>
 <body>
 <script>
-fetch("page.html", { cache: "no-store" })
+fetch("../page.html", { cache: "no-store" })
   .then((r) => r.text())
   .then((html) => { document.open(); document.write(html); document.close(); });
 </script>
