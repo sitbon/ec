@@ -297,7 +297,7 @@ function startAudio() {
   const ctx = new AudioContext({ latencyHint: "playback" });
   const master = ctx.createGain();
   master.gain.value = 0;
-  master.gain.linearRampToValueAtTime(0.3, ctx.currentTime + 4);
+  master.gain.linearRampToValueAtTime(0.5, ctx.currentTime + 4);
   const tone = ctx.createBiquadFilter();
   tone.type = "lowpass";
   tone.frequency.value = 6000;
@@ -306,12 +306,7 @@ function startAudio() {
   wet.gain.value = 0.55;
   tone.connect(master);
   tone.connect(reverb).connect(wet).connect(master);
-  const limiter = ctx.createDynamicsCompressor();
-  limiter.threshold.value = -12;
-  limiter.ratio.value = 12;
-  limiter.attack.value = 0.005;
-  limiter.release.value = 0.3;
-  master.connect(limiter).connect(ctx.destination);
+  master.connect(ctx.destination);
 
   const drone = ctx.createGain();
   drone.gain.value = 0.035;
@@ -367,7 +362,7 @@ function setSound(on) {
   const t = audio.ctx.currentTime;
   audio.master.gain.cancelScheduledValues(t);
   audio.master.gain.setValueAtTime(audio.master.gain.value, t);
-  audio.master.gain.linearRampToValueAtTime(on ? 0.3 : 0, t + 1.5);
+  audio.master.gain.linearRampToValueAtTime(on ? 0.5 : 0, t + 1.5);
 }
 
 document.addEventListener("visibilitychange", () => {
