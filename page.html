@@ -16,7 +16,7 @@
   }
   #field.dragging { cursor: grabbing; }
   #how, #sound {
-    position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom));
+    position: fixed; right: 16px; top: calc(16px + env(safe-area-inset-top));
     width: 40px; height: 40px; border-radius: 50%;
     border: 0; background: none; text-shadow: 0 0 4px rgba(0,0,0,.9), 0 1px 2px rgba(0,0,0,.8);
     color: rgba(255,255,255,.8); font: 18px/1 Georgia, serif; cursor: pointer;
@@ -24,7 +24,7 @@
   #sound { right: 66px; font: 15px/1 system-ui, sans-serif; }
   #sound.off { opacity: .45; text-decoration: line-through; }
   #prev, #next {
-    position: fixed; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom));
+    position: fixed; left: 16px; top: calc(16px + env(safe-area-inset-top));
     width: 40px; height: 40px; border-radius: 50%;
     border: 0; background: none; text-shadow: 0 0 4px rgba(0,0,0,.9), 0 1px 2px rgba(0,0,0,.8);
     color: rgba(255,255,255,.8); font: 18px/38px system-ui, sans-serif; text-align: center;
@@ -144,6 +144,12 @@ const RUNS = [
   },
   {
     dir: "13/", n: 13, img: "13/img",
+    tiny: "tile-388.webp", small: "tile-1552.webp", big: "tile-3104.webp",
+    full: [3104, 5376], start: [0, 0], tones: true, cells: "hex", hexes: 4096, most: 16,
+    line: "Seven Gemini painters, each a hexagon, each saw only slivers of its neighbors' edges.",
+  },
+  {
+    dir: "14/", n: 14, img: "14/img",
     tiny: "tile-388.webp", small: "tile-1552.webp", big: "tile-3104.webp",
     full: [3104, 5376], start: [0, 0], tones: true, cells: "hex", hexes: 4096, most: 16,
     line: "Seven Gemini painters, each a hexagon, each saw only slivers of its neighbors' edges.",
