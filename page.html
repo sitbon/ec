@@ -26,7 +26,14 @@
   #sound { right: 62px; }
   #prev { left: 10px; }
   #next { left: 62px; }
-  #how svg, #sound svg, #prev svg, #next svg {
+  #runs { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; }
+  #runs h1 { margin: 0; }
+  #panel-prev, #panel-next {
+    position: relative; width: 48px; height: 48px; padding: 7px; flex: none;
+    border: 0; background: none; color: #fff; cursor: pointer; outline-offset: -4px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #how svg, #sound svg, #prev svg, #next svg, #panel-prev svg, #panel-next svg {
     display: block; width: 100%; height: 100%; overflow: visible;
     fill: none; stroke: rgba(255,255,255,.3); stroke-width: 2.6;
     stroke-linecap: round; stroke-linejoin: round;
@@ -48,7 +55,7 @@
     50% { filter: drop-shadow(0 0 1.5px rgba(0,0,0,.9)) drop-shadow(0 0 8px rgba(255,255,255,.75)); }
   }
   @media (prefers-reduced-motion: reduce) {
-    #how svg, #sound svg, #prev svg, #next svg { animation: none; }
+    #how svg, #sound svg, #prev svg, #next svg, #panel-prev svg, #panel-next svg { animation: none; }
   }
   #load {
     position: fixed; left: 0; top: env(safe-area-inset-top); height: 2px; width: 0;
@@ -132,7 +139,11 @@
 
 <div id="panel" aria-hidden="true">
   <button class="back" type="button">&larr; Back to the picture</button>
-  <h1 id="title"></h1>
+  <div id="runs">
+    <button id="panel-prev" type="button" aria-label="Previous run"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12h-15M11 5l-7 7 7 7"/></svg></button>
+    <h1 id="title"></h1>
+    <button id="panel-next" type="button" aria-label="Next run"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12h15M13 5l7 7-7 7"/></svg></button>
+  </div>
   <p id="line"></p>
   <div id="grid"></div>
   <button id="close">Close</button>
@@ -627,9 +638,20 @@ for (const [id, by] of [["prev", -1], ["next", 1]]) {
     stepRun(by);
   });
 }
+// In the panel the run changes in place: the panel's own history entry
+// takes the new run's address, and closing it carries that run back out.
+for (const [id, by] of [["panel-prev", -1], ["panel-next", 1]]) {
+  document.getElementById(id).addEventListener("click", () => {
+    const n = RUNS.length;
+    const i = (runIndex + by + n) % n;
+    history.replaceState({ view: "panel" }, "", runPath(RUNS[i]));
+    showRun(i);
+  });
+}
 
 function openPanel() {
   paused = true;
+  hideHint(true);
   panel.classList.add("open");
   history.pushState({ view: "panel" }, "");
 }
@@ -643,8 +665,10 @@ function goBack() {
 }
 addEventListener("popstate", () => {
   if (look.classList.contains("open")) look.classList.remove("open");
-  else if (panel.classList.contains("open")) closePanel();
-  else {
+  else if (panel.classList.contains("open")) {
+    closePanel();
+    if (runAt(location.pathname) !== runIndex) history.replaceState({ run: runIndex }, "", runPath(run));
+  } else {
     const i = runAt(location.pathname);
     if (i !== runIndex) showRun(i);
   }
@@ -796,7 +820,7 @@ function maskIcon(control) {
   const url = `url("data:image/svg+xml,${encodeURIComponent(svg.outerHTML)}")`;
   glass.style.setProperty("--icon", url);
 }
-for (const id of ["how", "sound", "prev", "next"]) maskIcon(document.getElementById(id));
+for (const id of ["how", "sound", "prev", "next", "panel-prev", "panel-next"]) maskIcon(document.getElementById(id));
 
 function setSound(on) {
   soundOn = on;
