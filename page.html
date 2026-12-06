@@ -69,6 +69,7 @@
   }
   #panel.open { display: flex; }
   h1 { font: 400 22px/1.2 Georgia, serif; letter-spacing: .04em; margin: 0 0 6px; color: #eee; }
+  #render { margin: -12px 0 14px; font-size: 12px; color: #666; letter-spacing: .03em; }
   p { margin: 0 0 18px; color: #999; text-align: center; max-width: 32em; }
   #grid.square {
     display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
@@ -145,6 +146,7 @@
     <button id="panel-next" type="button" aria-label="Next run"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12h15M13 5l7 7-7 7"/></svg></button>
   </div>
   <p id="line"></p>
+  <p id="render"></p>
   <div id="grid"></div>
   <button id="close">Close</button>
 </div>
@@ -167,40 +169,47 @@ const SQUARES = [[1, 1], [0, 1], [1, 0], [1, 2], [2, 1], [0, 0], [0, 2], [2, 0],
 const NINE = "Nine Gemini painters each saw only slivers of their neighbors' edges.";
 const RUNS = [
   {
-    dir: "", n: 9, img: "i2",
+    dir: "", n: 1, render: 9, img: "i2",
     tiny: "mosaic-384.webp", small: "mosaic-1536.webp", big: "mosaic-3072.webp",
     full: [3072, 3072], start: [0.5, 0.5], tones: false, line: NINE, cells: "square",
   },
   {
-    dir: "10/", n: 10, img: "10/img",
+    dir: "2/", n: 2, render: 10, img: "2/img",
     tiny: "mosaic-384.webp", small: "mosaic-1536.webp", big: "mosaic-3072.webp",
     full: [3072, 3072], start: [0.5, 0.5], tones: false, line: NINE, cells: "square",
   },
   {
-    dir: "11/", n: 11, img: "11/img",
+    dir: "3/", n: 3, render: 11, img: "3/img",
     tiny: "tile-388.webp", small: "tile-1552.webp", big: "tile-3104.webp",
     full: [3104, 5376], start: [0, 0], tones: true, cells: "hex", hexes: 1024, most: 4,
     line: "Seven Gemini painters, each a hexagon, each saw only slivers of its neighbors' edges.",
   },
   {
-    dir: "12/", n: 12, img: "12/img",
+    dir: "4/", n: 4, render: 12, img: "4/img",
     tiny: "mosaic-384.webp", small: "mosaic-1536.webp", big: "mosaic-3072.webp",
     full: [3072, 3072], start: [0.5, 0.5], tones: true, cells: "square",
     line: "Nine Gemini painters each saw only slivers of their neighbors' edges, turned so none knew which way was up.",
   },
   {
-    dir: "13/", n: 13, img: "13/img",
+    dir: "5/", n: 5, render: 13, img: "5/img",
     tiny: "tile-388.webp", small: "tile-1552.webp", big: "tile-3104.webp",
     full: [3104, 5376], start: [0, 0], tones: true, cells: "hex", hexes: 4096, most: 16,
     line: "Seven Gemini painters, each a hexagon, each saw only slivers of its neighbors' edges.",
   },
   {
-    dir: "14/", n: 14, img: "14/img",
+    dir: "6/", n: 6, render: 14, img: "6/img",
     tiny: "tile-388.webp", small: "tile-1552.webp", big: "tile-3104.webp",
     full: [3104, 5376], start: [0, 0], tones: true, cells: "hex", hexes: 4096, most: 16,
     line: "Seven Gemini painters, each a hexagon, each saw only slivers of its neighbors' edges.",
   },
 ];
+
+// The runs were first published under their render run's number; an old
+// shell still at one of those addresses goes to the new one.
+{
+  const old = location.pathname.match(/\/(1[0-4])\/(index\.html)?$/);
+  if (old) location.replace(`../${old[1] - 8}/${location.search}${location.hash}`);
+}
 
 // Where the site's root is, which run this address names, and whether
 // addresses here end in index.html.
@@ -613,6 +622,7 @@ function showRun(i) {
   document.title = title;
   document.getElementById("title").textContent = title;
   document.getElementById("line").textContent = run.line;
+  document.getElementById("render").textContent = `render run ${run.render}`;
   document.getElementById("look-back").textContent = `← Back to the ${run.cells === "hex" ? "seven" : "nine"}`;
   field.setAttribute("aria-label", `${title}, tiling endlessly`);
   const n = RUNS.length;
