@@ -1,6 +1,6 @@
 {
-  "name": "The Exquisite Corpse World",
-  "short_name": "Exquisite Corpse World",
+  "name": "The Exquisite Corpse Worlds",
+  "short_name": "Exquisite Corpse Worlds",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
