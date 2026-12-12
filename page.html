@@ -12,8 +12,16 @@
   body { font: 15px/1.4 system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
   #field {
     position: fixed; inset: 0; width: 100%; height: 100%; display: block;
-    background: #000; touch-action: none; cursor: grab;
+    background: #000; touch-action: none; cursor: grab; overflow: hidden;
   }
+  /* The picture is one layer the compositor moves; nothing in it is
+     redrawn while it pans and turns. */
+  #world {
+    position: absolute; left: 50%; top: 50%; width: 0; height: 0;
+    transform-origin: 0 0; will-change: transform; backface-visibility: hidden;
+  }
+  #tile, #world img { position: absolute; left: 0; top: 0; display: block; max-width: none; }
+  #tile { background-repeat: repeat; background-position: 0 0; }
   #field.dragging { cursor: grabbing; }
   #how, #sound, #prev, #next {
     position: fixed; top: calc(12px + env(safe-area-inset-top));
@@ -130,7 +138,7 @@
 </style>
 </head>
 <body>
-<canvas id="field" role="img"></canvas>
+<div id="field" role="img"><div id="world"><div id="tile"></div></div></div>
 <div id="load"></div>
 <button id="hint" type="button" hidden>Tap for full screen</button>
 <button id="how" aria-label="How it was made"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10.5v8"/><circle cx="12" cy="5.6" r=".4" stroke-width="3.4"/></svg></button>
@@ -224,7 +232,8 @@ const runAt = path => {
 let run = null, runIndex = runAt(location.pathname), FULL = [1, 1];
 
 const field = document.getElementById("field");
-const ctx2d = field.getContext("2d");
+const world = document.getElementById("world");
+const tileEl = document.getElementById("tile");
 const reduce = matchMedia("(prefers-reduced-motion: reduce)");
 const SPEED = [0, 0];  // CSS px per second
 let SPIN = 0;          // radians per second
@@ -241,14 +250,12 @@ const RESUME_MS = 3000;
 // The view: the tile point (cx, cy) sits at the middle of the screen, drawn
 // at s screen px per tile px, turned by angle radians.
 let base = 0, zoom = 1, s = 1, angle = 0, cx = 0, cy = 0, last = 0, resumeAt = 0, paused = false;
-let img = null, pattern = null, dpr = 1, loading = 0;
+let shown = -1, tileExtent = "", dpr = 1, loading = 0;
 const touches = new Map();
 let pinch = 0, moved = false;
 
 function size() {
   dpr = devicePixelRatio || 1;
-  field.width = Math.round(innerWidth * dpr);
-  field.height = Math.round(innerHeight * dpr);
   base = Math.round(Math.max(innerWidth, innerHeight) * 1.1);
   applyTile();
 }
@@ -257,8 +264,8 @@ function applyTile() {
   s = base * zoom / FULL[0];
 }
 
-// Pictures are decoded into ImageBitmaps before they are drawn, so a draw
-// never waits on a decode and never comes out black.
+// Pictures are decoded before they are shown, so the layer never waits on
+// a decode and never comes out black.
 const bar = document.getElementById("load");
 let jobs = 0, jobsDone = 0;
 function jobStarted() {
@@ -277,16 +284,34 @@ function jobEnded() {
   }
 }
 
-async function bitmapOf(url, size) {
+// A picture at url, decoded. Given a size smaller than the picture, it is
+// decoded once at that size and kept as a lossless blob, so the layer
+// never holds more pixels than the screen can show.
+async function pictureOf(url, size) {
   jobStarted();
   try {
-    const blob = await (await fetch(url)).blob();
-    return await createImageBitmap(blob, size
-      ? { resizeWidth: size, resizeHeight: size, resizeQuality: "high" }
-      : {});
+    let src = url, blob = false;
+    if (size) {
+      const bm = await createImageBitmap(
+        await (await fetch(url)).blob(),
+        { resizeWidth: size, resizeHeight: size, resizeQuality: "high" },
+      );
+      const canvas = new OffscreenCanvas(size, size);
+      canvas.getContext("2d").drawImage(bm, 0, 0);
+      bm.close();
+      src = URL.createObjectURL(await canvas.convertToBlob({ type: "image/png" }));
+      blob = true;
+    }
+    const im = new Image();
+    im.src = src;
+    await im.decode();
+    return { im, src, blob };
   } finally {
     jobEnded();
   }
+}
+function dropPicture(p) {
+  if (p.blob) URL.revokeObjectURL(p.src);
 }
 
 // Show a run's tiny picture, then its small and full ones. The first to
@@ -294,12 +319,9 @@ async function bitmapOf(url, size) {
 function loadPictures(r) {
   const token = ++loading;
   let first = true;
-  for (const name of [r.tiny, r.small, r.big]) {
-    bitmapOf(`${ROOT}${r.img}/${name}`).then(bm => {
-      if (token !== loading || (!first && img && img.width >= bm.width)) {
-        bm.close();
-        return;
-      }
+  [r.tiny, r.small, r.big].forEach((name, order) => {
+    pictureOf(`${ROOT}${r.img}/${name}`).then(p => {
+      if (token !== loading || (!first && shown >= order)) return;
       if (first) {
         first = false;
         FULL = r.full;
@@ -308,14 +330,14 @@ function loadPictures(r) {
         applyTile();
         cx = FULL[0] * r.start[0];
         cy = FULL[1] * r.start[1];
+        tileExtent = "";
       }
-      const old = img;
-      img = bm;
-      pattern = ctx2d.createPattern(bm, "repeat");
+      shown = order;
+      tileEl.style.backgroundImage = `url("${p.src}")`;
+      tileEl.style.backgroundSize = `${FULL[0]}px ${FULL[1]}px`;
       draw();
-      old?.close?.();
     }, () => {});
-  }
+  });
 }
 
 // A hexagon run's own pictures, by label: each a square with its hexagon
@@ -328,7 +350,7 @@ function levelsOf(r) {
   return [1024, 2048, 4096].filter(n => n <= r.hexes);
 }
 function loadHexes(r) {
-  for (const bm of Object.values(hex.bms)) bm.close();
+  for (const p of Object.values(hex.bms)) dropPicture(p);
   hex.bms = {};
   hex.seen = {};
   hex.queue = [];
@@ -350,12 +372,12 @@ async function nextHex() {
   hex.busy = key;
   const token = hex.token, [label, level] = key.split(":").map(Number);
   try {
-    const bm = await bitmapOf(`${ROOT}${run.img}/hexr-h${label}.webp`, level < run.hexes ? level : 0);
+    const p = await pictureOf(`${ROOT}${run.img}/hexr-h${label}.webp`, level < run.hexes ? level : 0);
     if (token === hex.token) {
-      hex.bms[key] = bm;
+      hex.bms[key] = p;
       draw();
     } else {
-      bm.close();
+      dropPicture(p);
     }
   } catch (err) {}
   hex.busy = false;
@@ -363,9 +385,9 @@ async function nextHex() {
 }
 setInterval(() => {
   const now = performance.now();
-  for (const [key, bm] of Object.entries(hex.bms)) {
+  for (const [key, p] of Object.entries(hex.bms)) {
     if (now - hex.seen[key] > 5000) {
-      bm.close();
+      dropPicture(p);
       delete hex.bms[key];
     }
   }
@@ -384,21 +406,50 @@ function hexPicture(label, level) {
 // Hexagon radius in tile px: the tile is 7 hexagons wide, sqrt(3) R each.
 const hexR = () => FULL[0] / (7 * Math.sqrt(3));
 
-// Draw the hexagons around the view from their own pictures, at the
-// lattice points (sqrt(3) R (q + r/2), 1.5 R r), label (3q + r) mod 7.
-// The tile drawn underneath shows wherever a picture is not ready yet,
-// and fills any hairline between them. Below one screen px per tile px
-// the tile is already as sharp as the screen.
+// Place the hexagons around the view from their own pictures, at the
+// lattice points (sqrt(3) R (q + r/2), 1.5 R r), label (3q + r) mod 7,
+// as images in the moving layer. An image only changes when a hexagon
+// comes into view or its picture does, not as the view moves. The tile
+// underneath shows wherever a picture is not ready yet, and fills any
+// hairline between them. Below one screen px per tile px the tile is
+// already as sharp as the screen.
+const hexEls = new Map();  // "q,r" -> img
 function drawHexes() {
-  if (!run.hexes || FULL !== run.full || s * dpr < 1) return;
+  const keep = new Map();
+  if (run.hexes && FULL === run.full && s * dpr >= 1) placeHexes(keep);
+  // Images that left the view go to hexagons that came into it, the
+  // same picture first, so a wrap of the view reloads nothing.
+  const spare = [...hexEls.entries()].filter(([key]) => !keep.has(key)).map(([, el]) => el);
+  for (const [key, { x, y, R, src }] of keep) {
+    let el = hexEls.get(key);
+    if (!el) {
+      const i = spare.findIndex(e => e.dataset.src === src);
+      el = i >= 0 ? spare.splice(i, 1)[0] : spare.pop();
+      if (!el) {
+        el = document.createElement("img");
+        el.alt = "";
+        el.decoding = "sync";
+        world.append(el);
+      }
+    }
+    if (el.dataset.src !== src) {
+      el.src = src;
+      el.dataset.src = src;
+    }
+    const size = `${2 * R}px`;
+    if (el.style.width !== size) el.style.width = el.style.height = size;
+    const at = `translate(${x - R}px, ${y - R}px)`;
+    if (el.style.transform !== at) el.style.transform = at;
+    keep.set(key, el);
+  }
+  for (const el of spare) el.remove();
+  hexEls.clear();
+  for (const [key, el] of keep) hexEls.set(key, el);
+}
+function placeHexes(keep) {
   const R = hexR(), w = Math.sqrt(3) * R;
   const need = 2 * R * s * dpr;
   const level = levelsOf(run).find(n => n >= need) ?? run.hexes;
-  ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx2d.translate(innerWidth / 2, innerHeight / 2);
-  ctx2d.rotate(angle);
-  ctx2d.scale(s, s);
-  ctx2d.translate(-cx, -cy);
   const rad = Math.hypot(innerWidth, innerHeight) / 2 / s + R;
   const r0 = Math.floor((cy - rad) / (1.5 * R)), r1 = Math.ceil((cy + rad) / (1.5 * R));
   for (let r = r0; r <= r1; r++) {
@@ -409,8 +460,8 @@ function drawHexes() {
       if (Math.hypot(x - cx, y - cy) > rad) continue;
       const label = (((3 * q + r) % 7) + 7) % 7;
       wantHex(label, level);
-      const im = hexPicture(label, level);
-      if (im) ctx2d.drawImage(im, x - R, y - R, 2 * R, 2 * R);
+      const p = hexPicture(label, level);
+      if (p) keep.set(`${q},${r}`, { x, y, R, src: p.src });
     }
   }
 }
@@ -441,22 +492,21 @@ function panBy(dx, dy) {
 
 function draw() {
   wrap();
-  ctx2d.setTransform(1, 0, 0, 1, 0, 0);
-  ctx2d.fillStyle = "#000";
-  ctx2d.fillRect(0, 0, field.width, field.height);
-  if (!pattern) return;
-  const k = FULL[0] / img.width;  // tile px per picture px
-  ctx2d.imageSmoothingEnabled = true;
-  ctx2d.imageSmoothingQuality = "high";
-  ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx2d.translate(innerWidth / 2, innerHeight / 2);
-  ctx2d.rotate(angle);
-  ctx2d.scale(s * k, s * k);
-  ctx2d.translate(-cx / k, -cy / k);
-  // Cover the screen: the circle around it, in picture px.
-  const r = Math.hypot(innerWidth, innerHeight) / 2 / (s * k) + 2;
-  ctx2d.fillStyle = pattern;
-  ctx2d.fillRect(cx / k - r, cy / k - r, 2 * r, 2 * r);
+  if (shown < 0) return;
+  // The tile repeats across whole tiles enough to cover the circle around
+  // the screen, in tile px, from any view point inside the tile; only a
+  // zoom changes it.
+  const r = Math.hypot(innerWidth, innerHeight) / 2 / s + 2;
+  const n = Math.ceil(r / FULL[0]), m = Math.ceil(r / FULL[1]);
+  const extent = `${n},${m},${FULL}`;
+  if (extent !== tileExtent) {
+    tileExtent = extent;
+    Object.assign(tileEl.style, {
+      left: `${-n * FULL[0]}px`, top: `${-m * FULL[1]}px`,
+      width: `${(2 * n + 1) * FULL[0]}px`, height: `${(2 * m + 1) * FULL[1]}px`,
+    });
+  }
+  world.style.transform = `rotate(${angle}rad) scale(${s}) translate(${-cx}px, ${-cy}px)`;
   drawHexes();
 }
 
