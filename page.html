@@ -250,7 +250,8 @@ const RESUME_MS = 3000;
 // The view: the tile point (cx, cy) sits at the middle of the screen, drawn
 // at s screen px per tile px, turned by angle radians.
 let base = 0, zoom = 1, s = 1, angle = 0, cx = 0, cy = 0, last = 0, resumeAt = 0, paused = false;
-let shown = -1, tileExtent = "", dpr = 1, loading = 0;
+let shown = -1, tileExtent = null, dpr = 1, loading = 0;
+const win = { x: 0, y: 0, r: 0, margin: 0 };
 const touches = new Map();
 let pinch = 0, moved = false;
 
@@ -330,7 +331,14 @@ function loadPictures(r) {
         applyTile();
         cx = FULL[0] * r.start[0];
         cy = FULL[1] * r.start[1];
-        tileExtent = "";
+        tileExtent = null;
+        // Any part of the layer not rasterized yet shows the picture's
+        // average color instead of black.
+        const dot = new OffscreenCanvas(1, 1).getContext("2d");
+        dot.imageSmoothingQuality = "high";
+        dot.drawImage(p.im, 0, 0, 1, 1);
+        const [red, green, blue] = dot.getImageData(0, 0, 1, 1).data;
+        tileEl.style.backgroundColor = `rgb(${red}, ${green}, ${blue})`;
       }
       shown = order;
       tileEl.style.backgroundImage = `url("${p.src}")`;
@@ -466,9 +474,15 @@ function placeHexes(keep) {
   }
 }
 
+// The layer's window moves with the view by whole tiles, so a wrap
+// changes nothing on screen and nothing in the layer.
 function wrap() {
-  cx = ((cx % FULL[0]) + FULL[0]) % FULL[0];
-  cy = ((cy % FULL[1]) + FULL[1]) % FULL[1];
+  const x = ((cx % FULL[0]) + FULL[0]) % FULL[0];
+  const y = ((cy % FULL[1]) + FULL[1]) % FULL[1];
+  win.x += x - cx;
+  win.y += y - cy;
+  cx = x;
+  cy = y;
 }
 
 // Screen point (CSS px) to tile point.
@@ -493,17 +507,23 @@ function panBy(dx, dy) {
 function draw() {
   wrap();
   if (shown < 0) return;
-  // The tile repeats across whole tiles enough to cover the circle around
-  // the screen, in tile px, from any view point inside the tile; only a
-  // zoom changes it.
+  // The layer is a square window around (win.x, win.y) covering the
+  // circle around the screen, which no turn can leave, plus a margin of
+  // half that radius to pan in. Only when the view leaves the margin or
+  // the zoom changes the radius is the window moved, which repaints it
+  // once; a bigger layer is rasterized in tiles the phone can't keep
+  // ready and shows them black while panning.
   const r = Math.hypot(innerWidth, innerHeight) / 2 / s + 2;
-  const n = Math.ceil(r / FULL[0]), m = Math.ceil(r / FULL[1]);
-  const extent = `${n},${m},${FULL}`;
-  if (extent !== tileExtent) {
-    tileExtent = extent;
+  const margin = r / 2;
+  if (tileExtent !== FULL || r > win.r || r < win.r / 2
+      || Math.abs(cx - win.x) > win.margin || Math.abs(cy - win.y) > win.margin) {
+    tileExtent = FULL;
+    Object.assign(win, { x: cx, y: cy, r, margin });
+    const half = r + margin, left = cx - half, top = cy - half;
+    const mod = (v, p) => ((v % p) + p) % p;
     Object.assign(tileEl.style, {
-      left: `${-n * FULL[0]}px`, top: `${-m * FULL[1]}px`,
-      width: `${(2 * n + 1) * FULL[0]}px`, height: `${(2 * m + 1) * FULL[1]}px`,
+      left: `${left}px`, top: `${top}px`, width: `${2 * half}px`, height: `${2 * half}px`,
+      backgroundPosition: `${-mod(left, FULL[0])}px ${-mod(top, FULL[1])}px`,
     });
   }
   world.style.transform = `rotate(${angle}rad) scale(${s}) translate(${-cx}px, ${-cy}px)`;
